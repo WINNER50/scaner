@@ -1,0 +1,362 @@
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scanner QR Code</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="shortcut icon" href="logo.png">
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+    <div class="app">
+        <!-- Background image with overlay -->
+        <div class="background-overlay">
+            <img src="logo.png" alt="Background" class="background-image">
+            <div class="gradient-overlay"></div>
+        </div>
+
+        <!-- Menu button - Moved to top-left corner -->
+        <button id="menu-btn" class="menu-button">
+            <span class="hamburger-icon">☰</span>
+        </button>
+
+        <!-- Main content -->
+        <div class="content">
+            <header class="header">
+                <div class="header-text">
+                    <h1 class="title">Scanner QR Code</h1>
+                    <p class="subtitle">Scannez facilement vos codes QR</p>
+                </div>
+            </header>
+
+            <!-- Scanner container -->
+            <div class="scanner-container" id="scanner-container">
+                <div class="scanner-placeholder" id="scanner-placeholder">
+                    <div class="qr-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="7" height="7"/>
+                            <rect x="14" y="3" width="7" height="7"/>
+                            <rect x="3" y="14" width="7" height="7"/>
+                            <path d="m5 5 3 3"/>
+                            <path d="m5 17 3 3"/>
+                            <path d="m19 5-3 3"/>
+                            <path d="m16 16 3 3"/>
+                        </svg>
+                    </div>
+                    <p>Cliquez pour commencer le scan</p>
+                </div>
+                
+                <video id="video" autoplay muted playsinline style="display: none;"></video>
+                <canvas id="canvas" style="display: none;"></canvas>
+                
+                <!-- Scanner overlay with corners -->
+                <div class="scanner-overlay" id="scanner-overlay" style="display: none;">
+                    <div class="scanner-frame">
+                        <div class="corner top-left"></div>
+                        <div class="corner top-right"></div>
+                        <div class="corner bottom-left"></div>
+                        <div class="corner bottom-right"></div>
+                        <div class="scanning-line"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action buttons -->
+            <div class="actions">
+                <button class="btn btn-primary" id="start-scan-btn">
+                    <span class="btn-text">Démarrer le scan</span>
+                    <span class="btn-icon">📱</span>
+                </button>
+                
+                <button class="btn btn-secondary" id="stop-scan-btn" style="display: none;">
+                    <span class="btn-text">Arrêter</span>
+                    <span class="btn-icon">⏹️</span>
+                </button>
+            </div>
+
+            <!-- Results -->
+            <div class="results" id="results" style="display: none;">
+                <div class="result-card">
+                    <h3>Code QR détecté !</h3>
+                    <div class="result-content">
+                        <p class="result-text" id="result-text"></p>
+                        <div class="result-actions">
+                            <button class="btn btn-success" id="open-url-btn">Ouvrir le lien</button>
+                            <button class="btn btn-outline" id="copy-btn">Copier</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Menu Overlay -->
+    <div id="menu-overlay" class="menu-overlay">
+        <div class="menu-content">
+            <button id="close-menu-btn" class="close-button">&times;</button>
+            <h2>Menu Principal</h2>
+            <p></p>
+            <ul>
+                <li class="instal_btn" id="instal_btn">isntaller📱</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+ 
+ <!-- Inclure jsQR depuis un CDN AVANT le script principal -->
+<script src="https://unpkg.com/jsqr/dist/jsQR.js"></script>
+
+<script>
+class QRScanner {
+    constructor() {
+        this.video = document.getElementById('video');
+        this.canvas = document.getElementById('canvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.scannerContainer = document.getElementById('scanner-container');
+        this.scannerPlaceholder = document.getElementById('scanner-placeholder');
+        this.scannerOverlay = document.getElementById('scanner-overlay');
+        this.startBtn = document.getElementById('start-scan-btn');
+        this.stopBtn = document.getElementById('stop-scan-btn');
+        this.results = document.getElementById('results');
+        this.resultText = document.getElementById('result-text');
+        this.openUrlBtn = document.getElementById('open-url-btn');
+        this.copyBtn = document.getElementById('copy-btn');
+        this.menuButton = document.getElementById('menu-btn');
+        this.menuOverlay = document.getElementById('menu-overlay');
+        this.closeMenuButton = document.getElementById('close-menu-btn');
+
+        this.isScanning = false;
+        this.animationId = null;
+        this.stream = null;
+        this.lastResult = null;
+
+        this.init();
+    }
+
+    init() {
+        this.startBtn.addEventListener('click', () => this.startScanning());
+        this.stopBtn.addEventListener('click', () => this.stopScanning());
+        this.scannerPlaceholder.addEventListener('click', () => this.startScanning());
+        this.openUrlBtn.addEventListener('click', () => this.openUrl());
+        this.copyBtn.addEventListener('click', () => this.copyToClipboard());
+        this.menuButton.addEventListener('click', () => this.toggleMenu());
+        this.closeMenuButton.addEventListener('click', () => this.toggleMenu());
+        this.menuOverlay.addEventListener('click', (event) => {
+            if (event.target === this.menuOverlay) this.toggleMenu();
+        });
+    }
+
+    async startScanning() {
+        try {
+            this.showAlert('Autorisation requise', 'Veuillez autoriser l\'accès à la caméra.', 'info');
+            this.stream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode: 'environment',
+                    width: { ideal: 1280 },
+                    height: { ideal: 720 }
+                }
+            });
+
+            this.video.srcObject = this.stream;
+            this.video.setAttribute('playsinline', true);
+
+            await new Promise((resolve) => {
+                this.video.onloadedmetadata = () => resolve();
+            });
+
+            await this.video.play();
+
+            this.canvas.width = this.video.videoWidth;
+            this.canvas.height = this.video.videoHeight;
+
+            this.updateUI(true);
+            this.isScanning = true;
+            this.scan();
+
+        } catch (error) {
+            console.error('Erreur caméra:', error);
+            let msg = 'Impossible d\'accéder à la caméra.';
+            if (error.name === 'NotAllowedError') msg = 'Accès refusé.';
+            else if (error.name === 'NotFoundError') msg = 'Aucune caméra trouvée.';
+            else if (error.name === 'NotSupportedError') msg = 'Navigateur non compatible.';
+            this.showAlert('Erreur caméra', msg, 'error');
+        }
+    }
+
+    stopScanning() {
+        this.isScanning = false;
+        if (this.animationId) cancelAnimationFrame(this.animationId);
+        if (this.stream) this.stream.getTracks().forEach(track => track.stop());
+        this.video.srcObject = null;
+        this.updateUI(false);
+    }
+
+    scan() {
+        if (!this.isScanning) return;
+
+        if (this.video.readyState === this.video.HAVE_ENOUGH_DATA) {
+            this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+            const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+
+            if (typeof jsQR === "undefined") {
+                this.showAlert('Erreur', 'jsQR n\'est pas chargé.', 'error');
+                this.stopScanning();
+                return;
+            }
+
+            const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                inversionAttempts: "dontInvert"
+            });
+
+            if (code) {
+                this.handleScanResult(code.data);
+                return;
+            }
+        }
+
+        this.animationId = requestAnimationFrame(() => this.scan());
+    }
+
+    handleScanResult(data) {
+        this.lastResult = data;
+        this.stopScanning();
+        this.resultText.textContent = data;
+        this.results.style.display = 'block';
+        this.results.scrollIntoView({ behavior: 'smooth' });
+        this.showAlert('QR détecté', 'Le QR code a été lu.', 'success');
+        if (this.isValidUrl(data)) setTimeout(() => this.openUrl(), 2000);
+    }
+
+    updateUI(scanning) {
+        this.scannerPlaceholder.style.display = scanning ? 'none' : 'flex';
+        this.video.style.display = scanning ? 'block' : 'none';
+        this.scannerOverlay.style.display = scanning ? 'flex' : 'none';
+        this.startBtn.style.display = scanning ? 'none' : 'inline-flex';
+        this.stopBtn.style.display = scanning ? 'inline-flex' : 'none';
+        if (!scanning) this.results.style.display = 'none';
+    }
+
+    isValidUrl(string) {
+        try {
+            new URL(string);
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    openUrl() {
+        if (this.lastResult && this.isValidUrl(this.lastResult)) {
+            window.open(this.lastResult, '_blank');
+        } else {
+            this.showAlert('Pas une URL', 'Contenu non cliquable.', 'warning');
+        }
+    }
+
+    async copyToClipboard() {
+        if (!this.lastResult) return;
+        try {
+            await navigator.clipboard.writeText(this.lastResult);
+            this.showAlert('Copié', 'Contenu copié.', 'success');
+        } catch {
+            this.showAlert('Erreur', 'Copie impossible.', 'error');
+        }
+    }
+
+    toggleMenu() {
+        this.menuOverlay.classList.toggle('open');
+    }
+
+    showAlert(title, message, type = 'info') {
+        const alert = document.createElement('div');
+        alert.className = `alert alert-${type}`;
+        alert.innerHTML = `
+            <div class="alert-content">
+                <div class="alert-icon">${this.getAlertIcon(type)}</div>
+                <div class="alert-text">
+                    <h4>${title}</h4>
+                    <p>${message}</p>
+                </div>
+            </div>
+        `;
+
+        alert.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #fff;
+            border-left: 4px solid ${this.getAlertColor(type)};
+            border-radius: 10px;
+            padding: 1rem;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            z-index: 1000;
+            max-width: 300px;
+            animation: slideInRight 0.3s ease;
+        `;
+
+        if (!document.getElementById('alert-styles')) {
+            const styles = document.createElement('style');
+            styles.id = 'alert-styles';
+            styles.textContent = `
+                @keyframes slideInRight {
+                    from { transform: translateX(100%); opacity: 0; }
+                    to { transform: translateX(0); opacity: 1; }
+                }
+                .alert-content {
+                    display: flex;
+                    gap: 10px;
+                }
+                .alert-icon { font-size: 1.5rem; }
+                .alert-text h4 { margin: 0; font-size: 1rem; }
+                .alert-text p { margin: 0; font-size: 0.875rem; }
+            `;
+            document.head.appendChild(styles);
+        }
+
+        document.body.appendChild(alert);
+        setTimeout(() => {
+            alert.style.animation = 'slideInRight 0.3s ease reverse';
+            setTimeout(() => alert.remove(), 300);
+        }, 4000);
+    }
+
+    getAlertIcon(type) {
+        const icons = {
+            info: 'ℹ️',
+            success: '✅',
+            warning: '⚠️',
+            error: '❌'
+        };
+        return icons[type] || icons.info;
+    }
+
+    getAlertColor(type) {
+        const colors = {
+            info: '#3498db',
+            success: '#2ecc71',
+            warning: '#f39c12',
+            error: '#e74c3c'
+        };
+        return colors[type] || colors.info;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    new QRScanner();
+});
+</script>
+
+
+    <script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('service-worker.js')
+        .then(reg => console.log('✅ SW registered', reg))
+        .catch(err => console.log('❌ SW registration failed', err));
+    });
+  }
+</script>
+<script src="script.js"></script>
+</body>
+</html>
